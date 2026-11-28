@@ -41,9 +41,9 @@ Its menu has:
 | **Start at login** | Whether Sakshi starts when you log in |
 | **Quit** | Closes Sakshi; a transcription that is running carries on |
 
-On Omarchy a left click on the icon starts or stops a recording. On Windows,
-right-click the icon for the menu; on macOS (and on some Linux desktops) a
-click opens the menu.
+On Omarchy a left click on the icon starts or stops a recording, and a right
+click opens the menu. On Windows, right-click the icon for the menu; on macOS
+(and on some Linux desktops) a click opens the menu.
 
 ## Recording a meeting
 
@@ -64,7 +64,8 @@ If you do not answer within 10 minutes, it keeps recording.
 - Put the meeting window at the size you want before you start. On Linux under
   Hyprland, resizing it (for example making it fullscreen) can freeze the
   picture. Sakshi notices within about 15 seconds and reconnects, losing about
-  2 seconds; if that does not work it asks you to choose **Re-pick window**.
+  2 seconds, as often as you resize. If that does not work it asks you to
+  pick the window again: click **Re-pick window** on the notification.
 - Sakshi records the meeting window, not your whole screen, so other windows
   stay private.
 - On macOS, OBS needs the Screen Recording and Microphone permissions. The
@@ -430,7 +431,7 @@ in the folders listed in `handOffPath` as well as your PATH.
 | What you see | What to do |
 | --- | --- |
 | Sakshi says something is missing | Choose **Check setup…** in the tray menu, run the commands it shows, then **Check again**. `sakshi doctor` in a terminal shows the same checks. |
-| The picture froze but the sound carried on | Linux under Hyprland: Sakshi usually fixes it by itself. If it asks, choose **Re-pick window**. |
+| The picture froze but the sound carried on | Linux under Hyprland: Sakshi usually fixes it by itself. If it asks, click **Re-pick window** on the notification, or right-click the Sakshi icon and choose **Re-pick window**. |
 | "No window selected — recording not started" | The window picker was closed without a choice. Start again and pick the meeting window. |
 | **Transcription failed** | The video is safe in its meeting folder, and `transcribe.log` there says why. To try again, run `sakshi transcribe -F changes -D 8 -o FOLDER FOLDER/NAME.mp4`, with the meeting folder for `FOLDER` and the video's name for `NAME.mp4`. |
 | **Hand-off failed** | The meeting is complete; only the extra command failed. See `handoff.log` in the meeting folder. |

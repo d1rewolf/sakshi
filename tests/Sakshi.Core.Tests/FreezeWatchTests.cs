@@ -232,6 +232,57 @@ public sealed class FreezeWatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Resizes_that_a_reconnect_mends_do_not_use_up_the_reconnects()
+    {
+        // Each resize freezes the stream; each reconnect brings it back at the window's new size.
+        await using var obs = await Connect();
+        var watch = Watch();
+        for (var round = 0; round < FreezeWatch.MaxReconnects + 3; round++)
+        {
+            Freeze();
+            _recovery.OnReconnect = () => _sourceSize = (3840, 2160);
+            await RunFor(watch, obs, _clock, 15);              // frozen: reconnect
+            for (var i = 0; i < 3; i++)                        // live again, at the window's size
+            {
+                _picture = $"live-{round}-{i}";
+                await watch.CheckAsync(obs, TestContext.Current.CancellationToken);
+                _clock.Now += TimeSpan.FromSeconds(5);
+            }
+        }
+        Assert.Equal(FreezeWatch.MaxReconnects + 3, _recovery.Reconnects);
+        Assert.DoesNotContain(_notifier.Sent, n => n.Headline == FreezeWatch.StuckHeadline);
+        Assert.Contains("capture: live again at 3840x2160; the reconnect mended it", _log);
+    }
+
+    [Fact]
+    public async Task The_warning_has_a_repick_button_when_given_the_command()
+    {
+        Freeze();
+        await using var obs = await Connect();
+        await RunFor(new FreezeWatch(new SakshiConfig(), _recovery, _notifier, new ListLog(_log), _clock,
+            ["/opt/sakshi/sakshi", "repick"]), obs, _clock, 300);
+
+        var i = _notifier.Sent.FindIndex(n => n.Headline == FreezeWatch.StuckHeadline);
+        var button = _notifier.Buttons[i];
+        Assert.NotNull(button);
+        Assert.Equal(FreezeWatch.RepickLabel, button.Label);
+        Assert.Equal(["/opt/sakshi/sakshi", "repick"], button.Command);
+        Assert.Null(_notifier.Buttons[0]);                     // "Sakshi reconnected it" needs no button
+    }
+
+    [Fact]
+    public async Task The_warning_says_where_re_pick_window_is_and_has_no_button_without_the_command()
+    {
+        Freeze();
+        await using var obs = await Connect();
+        await RunFor(Watch(), obs, _clock, 300);
+
+        Assert.Contains("Right-click the Sakshi icon", FreezeWatch.StuckBody);
+        Assert.Contains("sakshi repick", FreezeWatch.StuckBody);
+        Assert.All(_notifier.Buttons, Assert.Null);
+    }
+
+    [Fact]
     public async Task Reset_starts_over_from_a_fresh_baseline()
     {
         Freeze();

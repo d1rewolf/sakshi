@@ -47,6 +47,28 @@ public sealed class PortsTests : IDisposable
     }
 
     [Fact]
+    public void SafeNotifier_PassesTheButtonThrough()
+    {
+        var inner = new FakeNotifier();
+        var button = new NotifyButton("Re-pick window", ["sakshi", "repick"]);
+
+        new SafeNotifier(inner, new Lines()).Notify("h", "b", Urgency.Critical, button);
+
+        Assert.Same(button, Assert.Single(inner.Buttons));
+    }
+
+    [Fact]
+    public void A_notifier_without_buttons_shows_the_notification_without_it()
+    {
+        var log = new Lines();
+        INotifier plain = new SafeNotifier(new Throwing(), log);   // Throwing has only the 3-argument Notify
+
+        plain.Notify("Frozen", "b", Urgency.Critical, new NotifyButton("Re-pick window", ["sakshi", "repick"]));
+
+        Assert.Contains("notify-send is gone", Assert.Single(log.All));
+    }
+
+    [Fact]
     public void FileLog_TimestampIsGregorianUnderEveryCulture()
     {
         var path = Path.Combine(_dir, "sub", "sakshi.log");

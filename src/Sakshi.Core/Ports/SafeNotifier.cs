@@ -17,4 +17,16 @@ public sealed class SafeNotifier(INotifier inner, ILog log) : INotifier
             log.Info($"notification failed ({headline}): {e.Message}");
         }
     }
+
+    public void Notify(string headline, string body, Urgency urgency, NotifyButton button)
+    {
+        try
+        {
+            inner.Notify(headline, body, urgency, button);
+        }
+        catch (Exception e)
+        {
+            log.Info($"notification failed ({headline}): {e.Message}");
+        }
+    }
 }

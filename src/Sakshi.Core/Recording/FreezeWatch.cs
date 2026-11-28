@@ -14,9 +14,13 @@ namespace Sakshi.Core.Recording;
 /// silently; if it does not come back to life, the user is told once to re-pick the window. Another
 /// reconnect waits until the picture has been seen changing again, so a capture that stays dead costs
 /// one gap in the recording, not one every few seconds, and a recording gets at most
-/// <see cref="MaxReconnects"/> (each costs about 2 s of sound). A source with no size (the window was
+/// <see cref="MaxReconnects"/> that did not mend it (each costs about 2 s of sound). A reconnect mended the
+/// capture when the picture comes back at the size of an open window (the usual freeze, after a resize); it is
+/// not counted, so a recording may be resized any number of times. One that comes back at a size no window has
+/// (a scale Sakshi gets wrong) counts. A source with no size (the window was
 /// closed, or a pick was dismissed) is not reconnected: without a window to return to, the portal
-/// would open its picker mid-meeting, so the user is told to re-pick instead.
+/// would open its picker mid-meeting, so the user is told to re-pick instead. The warning carries a
+/// Re-pick window button when the caller gives the command that re-picks.
 ///
 /// Known gap: the size is compared with every open window, so a frozen capture whose stale size
 /// happens to equal another window's (two windows tiled alone on their workspaces) goes unnoticed.
@@ -24,7 +28,8 @@ namespace Sakshi.Core.Recording;
 /// One instance per tray; the caller calls <see cref="CheckAsync"/> every <see cref="Poll"/> while
 /// recording and <see cref="Reset"/> when a recording starts or ends. Not thread-safe.
 /// </summary>
-public sealed class FreezeWatch(SakshiConfig config, ICaptureRecovery recovery, INotifier notifier, ILog log, IClock clock)
+public sealed class FreezeWatch(SakshiConfig config, ICaptureRecovery recovery, INotifier notifier, ILog log, IClock clock,
+    IReadOnlyList<string>? repickCommand = null)
 {
     public static readonly TimeSpan Poll = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan StillFor = TimeSpan.FromSeconds(10);
@@ -36,13 +41,16 @@ public sealed class FreezeWatch(SakshiConfig config, ICaptureRecovery recovery, 
     internal const string ReconnectedHeadline = "Screen capture froze";
     internal const string ReconnectedBody = "Sakshi reconnected it; about 2 seconds of the recording are lost.";
     internal const string StuckHeadline = "Screen capture is frozen";
-    internal const string StuckBody = "The recording is not getting new pictures. Choose Re-pick window in the Sakshi menu.";
+    internal const string StuckBody =
+        "The recording is not getting new pictures. Right-click the Sakshi icon and choose Re-pick window, or run sakshi repick.";
+    internal const string RepickLabel = "Re-pick window";
 
     private string? _picture;          // null: no baseline yet
     private DateTimeOffset _since;     // when _picture was first seen
     private bool _liveSinceReconnect = true;
     private bool _warned;
-    private int _reconnects;
+    private int _reconnects;           // reconnects that have not been seen to mend the capture
+    private bool _checkMended;         // a reconnect is waiting for the capture to show it worked
 
     /// <summary>Forgets everything seen: the next check takes a fresh baseline.</summary>
     public void Reset()
@@ -51,6 +59,7 @@ public sealed class FreezeWatch(SakshiConfig config, ICaptureRecovery recovery, 
         _liveSinceReconnect = true;
         _warned = false;
         _reconnects = 0;
+        _checkMended = false;
     }
 
     /// <summary>One check. OBS and hyprctl failures propagate; nothing is reconnected when they happen.</summary>
@@ -70,6 +79,7 @@ public sealed class FreezeWatch(SakshiConfig config, ICaptureRecovery recovery, 
             {
                 _liveSinceReconnect = true;
                 _warned = false;
+                if (_checkMended) await CheckMendedAsync(obs, ct);
             }
             _picture = picture;
             _since = now;
@@ -97,6 +107,7 @@ public sealed class FreezeWatch(SakshiConfig config, ICaptureRecovery recovery, 
                 Warn();
                 return;
             }
+            _checkMended = true;
             notifier.Notify(ReconnectedHeadline, ReconnectedBody, Urgency.Normal);
             return;
         }
@@ -107,8 +118,21 @@ public sealed class FreezeWatch(SakshiConfig config, ICaptureRecovery recovery, 
 
     private void Warn()
     {
-        notifier.Notify(StuckHeadline, StuckBody, Urgency.Critical);
+        if (repickCommand is { Count: > 0 })
+            notifier.Notify(StuckHeadline, StuckBody, Urgency.Critical, new NotifyButton(RepickLabel, repickCommand));
+        else
+            notifier.Notify(StuckHeadline, StuckBody, Urgency.Critical);
         _warned = true;
+    }
+
+    // The first sign of life after a reconnect: back at an open window's size, the reconnect mended it.
+    private async Task CheckMendedAsync(ObsClient obs, CancellationToken ct)
+    {
+        _checkMended = false;
+        var size = await SourceSizeAsync(obs, ct);
+        if (size == default || !(await recovery.WindowSizesAsync(ct)).Contains(size)) return;
+        _reconnects--;
+        log.Info($"capture: live again at {size.Width}x{size.Height}; the reconnect mended it");
     }
 
     // A source that cannot be rendered (no size, gone) has the same empty picture every time: it counts as still.

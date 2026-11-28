@@ -638,7 +638,9 @@ public sealed class TrayController(TrayServices services) : IAsyncDisposable
     private async Task FreezeLoopAsync(CancellationToken ct)
     {
         if (_s.CaptureRecovery is not { } recovery || _s.ConnectObs is null) return;
-        var watch = new FreezeWatch(_s.Config, recovery, _s.Notifier, _s.Log, _s.Clock);
+        // The warning's button runs "sakshi repick", which comes back to this tray.
+        string[]? repick = _s.TrayExecutable is { Length: > 0 } exe ? [exe, "repick"] : null;
+        var watch = new FreezeWatch(_s.Config, recovery, _s.Notifier, _s.Log, _s.Clock, repick);
         try
         {
             while (true)

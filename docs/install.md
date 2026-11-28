@@ -194,8 +194,10 @@ can leave OBS stuck on the last picture while the sound carries on. Sakshi check
 every 5 seconds. When the picture has not changed for 10 seconds and no window
 is the size OBS shows, it reconnects the capture to the same window without
 asking. About 2 seconds of picture and sound are lost each time, and you get a
-"Screen capture froze" notification.
+"Screen capture froze" notification. This works however often you resize.
 
 If that does not bring the picture back, you get "Screen capture is frozen".
-Choose **Re-pick window** in the Sakshi menu, or run `sakshi repick`, and pick
-the window again. The recording keeps going either way.
+Click **Re-pick window** on that notification, or right-click the Sakshi icon
+and choose **Re-pick window**, or run `sakshi repick`, then pick the window
+again. (A left click on the icon stops the recording.) The recording keeps
+going either way.
