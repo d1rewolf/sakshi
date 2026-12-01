@@ -75,8 +75,44 @@ public sealed class PipeWireWindowCapture(
             return await WaitForPickAsync(obs, scene, source, ct);
         }
         if (!config.ObsReselectWindow) return true;
+        // No saved window: OBS asked the portal when it loaded the source, and that request's picker is opening. A hop
+        // would close the request while the portal waits on its picker: the portal then stalls for D-Bus timeouts
+        // (2 x 25 s), the picker opens late, and the pick goes to the closed request. Use the picker that is coming.
+        if (UnderHyprland && !await HasSavedWindowAsync(obs, source, ct) && await PickerStartsAsync(ct))
+            return await WaitForPickAsync(obs, scene, source, ct);
         await HopAsync(obs, stripToken: true, ct);
         return await WaitForPickAsync(obs, scene, source, ct);
+    }
+
+    /// <summary>Whether the picker is running or starts within 5 s.</summary>
+    private async Task<bool> PickerStartsAsync(CancellationToken ct)
+    {
+        for (var i = 0; i < ComingTicks; i++)
+        {
+            if (_pickerRunning()) return true;
+            await delay(Tick, ct);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="source"/> in the current collection's file has a RestoreToken. Read from the file OBS
+    /// loaded the collection from: OBS writes it only when it leaves the collection. True when unsure, so the usual hop runs.
+    /// </summary>
+    private async Task<bool> HasSavedWindowAsync(ObsClient obs, string source, CancellationToken ct)
+    {
+        if (CollectionFile(await CurrentCollectionAsync(obs, ct)) is not { } path) return true;
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject { } root || root["sources"] is not JsonArray sources) return true;
+            foreach (var s in sources)
+                if (s is JsonObject o && Text(o["id"]) == Kind && Text(o["name"]) == source)
+                    return o["settings"] is not JsonObject settings || Text(settings["RestoreToken"]) is { Length: > 0 };
+            return true;
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return true; }
+
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
     }
 
     /// <summary>
@@ -195,6 +231,7 @@ public sealed class PipeWireWindowCapture(
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(250);
     private static readonly int SlowTicks = (int)(TimeSpan.FromSeconds(10) / Tick);
     private static readonly int StartTicks = (int)(TimeSpan.FromSeconds(20) / Tick);
+    private static readonly int ComingTicks = (int)(TimeSpan.FromSeconds(5) / Tick);
     private static readonly int OpenTicks = (int)(TimeSpan.FromMinutes(3) / Tick);
     private static readonly int ChosenTicks = (int)(TimeSpan.FromSeconds(2) / Tick);   // after Tick: fields start in order
 

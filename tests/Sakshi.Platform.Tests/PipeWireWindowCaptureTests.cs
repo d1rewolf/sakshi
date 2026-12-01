@@ -206,6 +206,65 @@ public sealed class PipeWireWindowCaptureTests : IDisposable
         Assert.Equal(6, polls); // waited for it to appear, then for it to close
     }
 
+    private void SourcesAre(string sources) => File.WriteAllText(SceneFile, $$"""{"name":"Main","sources":[{{sources}}]}""");
+
+    [Theory]
+    [InlineData("\"RestoreToken\":\"\",")]
+    [InlineData("")]
+    public async Task Without_a_saved_window_the_picker_OBS_already_opened_is_used_without_a_hop(string token)
+    {
+        // OBS loaded the source without a token, so its portal request is already showing the picker. A hop
+        // would close that request while xdph waits on the picker: the portal then stalls 2 x 25 s, the
+        // picker opens late and the pick goes to the closed request (traced 2026-11-30).
+        SourcesAre("{\"id\":\"pipewire-screen-capture-source\",\"name\":\"Src\",\"settings\":{" + token + "\"ShowCursor\":true}}");
+        var before = File.ReadAllText(SceneFile);
+        var polls = 0;
+        bool Picker() { polls++; return polls is >= 1 and < 4; }
+        _zeroSizePolls = 0;   // the user picked: the window has its size
+        await using var obs = await Connect();
+        var ok = await Capture(Picker).SelectWindowAsync(obs, "Scene", "Src", false, TestContext.Current.CancellationToken);
+
+        Assert.True(ok);
+        Assert.DoesNotContain(_calls, c => c.Type is "CreateSceneCollection" or "SetCurrentSceneCollection");
+        Assert.Equal(before, File.ReadAllText(SceneFile));
+        Assert.Contains(_notifier.Sent, n => n is (Urgency.Low, "Pick the window to record", "Select it in the share picker."));
+        Assert.Equal(4, polls); // the picker was there, then closed
+    }
+
+    [Fact]
+    public async Task Without_a_saved_window_and_no_picker_coming_it_still_hops()
+    {
+        // OBS sat on the collection since a pick that was cancelled long ago: nothing is asking, so hop as usual.
+        SourcesAre("""{"id":"pipewire-screen-capture-source","name":"Src","settings":{"RestoreToken":""}}""");
+        var polls = 0;
+        bool Hopped() { lock (_calls) return _calls.Any(c => c.Type == "CreateSceneCollection"); }
+        bool Picker() => Hopped() && ++polls is >= 2 and < 4;   // only the hop's reload asks for a window
+        _zeroSizePolls = 0;
+        await using var obs = await Connect();
+        var ok = await Capture(Picker).SelectWindowAsync(obs, "Scene", "Src", false, TestContext.Current.CancellationToken);
+
+        Assert.True(ok);
+        Assert.Contains(("CreateSceneCollection", "sakshi-scratch"), _calls);
+        Assert.Equal("Main", _current);
+        Assert.True(_delays.Take(20).All(d => d == TimeSpan.FromMilliseconds(250)));   // gave the picker 5 s first
+    }
+
+    [Fact]
+    public async Task An_empty_token_on_another_pipewire_source_does_not_stop_the_hop()
+    {
+        SourcesAre("""
+            {"id":"pipewire-screen-capture-source","name":"Src","settings":{"RestoreToken":"abc"}},
+            {"id":"pipewire-screen-capture-source","name":"Spare","settings":{"RestoreToken":""}}
+            """);
+        var polls = 0;
+        _zeroSizePolls = 0;
+        await using var obs = await Connect();
+        await Capture(() => ++polls is >= 2 and < 4).SelectWindowAsync(obs, "Scene", "Src", false, TestContext.Current.CancellationToken);
+
+        Assert.Contains(("CreateSceneCollection", "sakshi-scratch"), _calls);
+        Assert.Equal(4, polls);   // no look for a picker before the hop: appear (2), open (3), closed (4)
+    }
+
     [Fact]
     public async Task The_token_is_taken_from_the_current_collections_file_even_when_user_ini_still_names_another()
     {
